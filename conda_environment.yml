@@ -1,0 +1,15 @@
+name: agentic-engineer
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11.13
+  - pip
+  - pip:
+    - -e .[dev]  # This will install the package in development mode with dev dependencies
+
+# To create this environment, run:
+#   conda env create -f conda_environment.yml
+#
+# To update this environment after changes to the file:
+#   conda env update -f conda_environment.yml --prune
