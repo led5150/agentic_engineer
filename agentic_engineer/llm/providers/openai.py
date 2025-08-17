@@ -154,17 +154,129 @@ class OpenAIProvider(LLMProvider):
     ) -> Any:
         """Chat with the OpenAI model, allowing it to call tools."""
         try:
-            # Make the API call
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-                tools=self._tools,
-            )
-            call = resp.choices[0].message.tool_calls[0]
-            args = json.loads(call.function.arguments)
-            result = self.func_map[call.function.name](**args)
-            return result
-            
+            # Backward-compatible behavior toggle
+            multi_step: bool = kwargs.pop("multi_step", False)
+            debug: bool = kwargs.pop("debug", False)
+
+            def _dbg(*a: Any, **k: Any) -> None:
+                if debug:
+                    print("DEBUG[OpenAI]", *a)
+
+            # Helper to filter kwargs to a function's signature
+            def _filter_kwargs(fn: Callable[..., Any], raw: Dict[str, Any]) -> Dict[str, Any]:
+                sig = inspect.signature(fn)
+                return {k: v for k, v in (raw or {}).items() if k in sig.parameters}
+
+            if not multi_step:
+                # Original single-step behavior: execute first tool call and return its Python result
+                resp = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=messages,
+                    tools=self._tools,
+                )
+
+                msg = resp.choices[0].message
+                tool_calls = msg.tool_calls or []
+                _dbg("single-step response msg content:", (msg.content or "").strip())
+                if tool_calls:
+                    _dbg(f"single-step tool_calls count: {len(tool_calls)}")
+                else:
+                    _dbg("single-step: no tool calls; returning assistant content")
+                if not tool_calls:
+                    # No tool called; return assistant content
+                    return (msg.content or "").strip()
+
+                call = tool_calls[0]
+                name = call.function.name
+                try:
+                    args = json.loads(call.function.arguments or "{}")
+                except Exception:
+                    args = {}
+
+                if name not in self.func_map:
+                    raise ValueError(f"Unknown tool: {name}")
+                fn = self.func_map[name]
+                safe_args = _filter_kwargs(fn, args if isinstance(args, dict) else {})
+                _dbg("single-step executing:", name, "args:", args if isinstance(args, dict) else {})
+                result = fn(**safe_args)
+                _dbg("single-step result:", result)
+                return result
+
+            # Multi-step loop: execute tool calls iteratively and provide results back
+            oai_messages: List[Dict[str, Any]] = list(messages)
+            max_steps = kwargs.pop("max_steps", 8)
+
+            for step_idx in range(max_steps):
+                resp = self.client.chat.completions.create(
+                    model=self.model,
+                    messages=oai_messages,
+                    tools=self._tools,
+                )
+
+                msg = resp.choices[0].message
+                tool_calls = msg.tool_calls or []
+                _dbg(f"step {step_idx}: assistant content:", (msg.content or "").strip())
+                _dbg(f"step {step_idx}: tool_calls count:", len(tool_calls))
+
+                # If the model returned tool calls, execute them and feed results back
+                if tool_calls:
+                    # Append assistant message with the tool_calls for proper threading
+                    assistant_record = {
+                        "role": "assistant",
+                        "content": msg.content or "",
+                        "tool_calls": [
+                            {
+                                "id": tc.id,
+                                "type": "function",
+                                "function": {
+                                    "name": tc.function.name,
+                                    "arguments": tc.function.arguments,
+                                },
+                            }
+                            for tc in tool_calls
+                        ],
+                    }
+                    oai_messages.append(assistant_record)
+
+                    # Execute each tool call and append a corresponding tool message
+                    for tc in tool_calls:
+                        name = tc.function.name
+                        try:
+                            args = json.loads(tc.function.arguments or "{}")
+                        except Exception:
+                            args = {}
+
+                        result_payload: Dict[str, Any]
+                        try:
+                            if name not in self.func_map:
+                                raise ValueError(f"Unknown tool: {name}")
+                            fn = self.func_map[name]
+                            safe_args = _filter_kwargs(fn, args if isinstance(args, dict) else {})
+                            _dbg(f"step {step_idx}: executing {name} with args:", safe_args)
+                            result = fn(**safe_args)
+                            _dbg(f"step {step_idx}: result from {name}:", result)
+                            result_payload = {"ok": True, "result": result}
+                        except Exception as e:
+                            logger.error(f"Error executing tool '{name}': {e}")
+                            result_payload = {"ok": False, "error": str(e)}
+
+                        oai_messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": tc.id,
+                                "content": json.dumps(result_payload),
+                            }
+                        )
+
+                    # Continue loop to let the model consume tool outputs
+                    continue
+
+                # No tool calls: return the assistant content as final answer
+                return (msg.content or "").strip()
+
+            # Safety: if we exit due to max_steps, return a concise message
+            return "Reached tool-calling step limit without a final response."
+
         except Exception as e:
             logger.error(f"OpenAI tool call error: {e}")
             raise

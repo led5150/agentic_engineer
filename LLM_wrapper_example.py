@@ -126,7 +126,7 @@ if __name__ == "__main__":
     wrapper = LLMWrapper(Provider.OPENAI, "gpt-4o-mini")
     
     # For Ollama
-    # wrapper = LLMWrapper(Provider.OLLAMA, "llama3.2:latest")
+    # wrapper = LLMWrapper(Provider.OLLAMA, "gpt-oss:20b")
     resp = wrapper.chat_structured(
         messages=[{"role": "user", "content": "Sentiment of 'I think my wife is beautiful!!'?"}],
         response_schema=Sentiment
@@ -150,7 +150,7 @@ if __name__ == "__main__":
     # wrapper = LLMWrapper(Provider.OPENAI, "gpt-4o-mini")
     
     # For Ollama
-    # wrapper = LLMWrapper(Provider.OLLAMA, "llama3.2:latest")
+    # wrapper = LLMWrapper(Provider.OLLAMA, "gpt-oss:20b")
     res = wrapper.chat_with_tools(
         messages=[{"role": "user", "content": "What is 3 + 2?"}],
         tools=[add, sub, mul, div]

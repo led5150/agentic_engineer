@@ -109,6 +109,7 @@ class AgentConfig:
         max_memory_size: Maximum number of messages to retain in memory
         system_prompt: Optional system prompt to guide the agent's behavior. If None, 
                      a default prompt will be generated from the description.
+        debug: Enable verbose debug tracing (tool calls, arguments, results).
     """
     name: str
     description: str
@@ -119,6 +120,7 @@ class AgentConfig:
     auto_update_description: bool = True
     max_memory_size: int = 1000
     system_prompt: Optional[str] = None  # Maximum number of messages to retain
+    debug: bool = False
     
     def update_llm_tools(self, tools: List[Callable[..., Any]]) -> None:
         """Update the LLM's available tools.

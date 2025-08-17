@@ -4,6 +4,7 @@ import logging
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Type, Union, TypeVar
 from uuid import UUID, uuid4
+from pydantic import BaseModel
 
 from ..llm.base import LLMProvider
 from ..llm.providers.ollama import OllamaProvider
@@ -136,6 +137,7 @@ class AgenticEngineer:
             # First, try to handle the query with local tools
             response = await self._handle_with_tools(query, **context)
             if response is not None:
+                print("Agent handled query with local tools.\n")
                 # Add response to chat history
                 self.memory.add_message(role="assistant", content=response)
                 return response
@@ -143,12 +145,14 @@ class AgenticEngineer:
             # If no local tools can handle it, try delegating to child agents
             response = await self._delegate_to_child(query, **context)
             if response is not None:
+                print("Agent delegated query to child agent.\n")
                 # Add response to chat history
                 self.memory.add_message(role="assistant", content=response)
                 return response
                 
             # If no child agent can handle it, use default response
-            response = self._default_response(query, **context)
+            response = await self._default_response(query, **context)
+            print("Agent used default response.\n")
             self.memory.add_message(role="assistant", content=response)
             return response
             
@@ -179,13 +183,16 @@ class AgenticEngineer:
                 {"role": "system", "content": self.system_prompt},
                 *self.memory.get_recent_messages(limit=5),  # Use recent messages for context
             ]
-            
-            for message in messages:
-                print(message)
-            
+
             # Let the LLM decide which tool to use and with what parameters
             response = await self.llm_provider.chat_with_tools(
                 messages=messages,
+                multi_step=True,
+                max_steps=8,
+                debug=self.config.debug,
+                # Ensure deterministic bare-value outputs when tools run
+                prefer_last_tool_result=True,
+                tool_results_as_text=True,
                 # options={"temperature": 0.2}  # Lower temperature for more deterministic behavior
             )
             
@@ -213,11 +220,47 @@ class AgenticEngineer:
         # 4. Formatting and returning the response
         return None
     
-    def _default_response(self, query: str, **context: Any) -> str:
-        """Generate a default response when no tools or child agents can handle the query."""
+    async def _default_response(self, query: str, **context: Any) -> str:
+        """Generate a model-explained default response when no tools or child agents can handle the query."""
+        # Define a minimal structured schema for the explanation
+        class DefaultExplain(BaseModel):
+            explanation: str
+
+        tool_names = list(self._tools.keys())
+        tools_str = ", ".join(tool_names) if tool_names else "none"
+
+        # Build a short instruction asking the model to explain why it cannot answer
+        system = (
+            f"{self.system_prompt}\n\n"
+            "You could not fulfill the last user request using your available tools. "
+            "Explain succinctly and factually why, based on your capabilities and the user's query. "
+            "Then suggest how the user could rephrase the request to fit your available tools. Be concise."
+        )
+
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": (
+                f"User query you could not complete: {query}\n"
+                f"Your available tools: {tools_str}"
+            )},
+        ]
+
+        try:
+            parsed = await self.llm_provider.chat_structured(
+                messages=messages,
+                response_schema=DefaultExplain,
+            )
+            explanation = parsed.explanation.strip()
+        except Exception:
+            # Fallback to a concise static message if the model call fails
+            explanation = (
+                f"I'm {self.name}. I wasn't able to fulfill that request with my current tools. "
+                "Please adjust your request to use my available operations."
+            )
+
         return (
-            f"I'm {self.name}, and I'm not sure how to handle that request. "
-            "I can help with the following: " + ", ".join(self._capabilities)
+            f"{explanation}\n"
+            f"I can help with the following tools: {tools_str}"
         )
     
     def add_tool(self, tool: Tool) -> None:
@@ -269,6 +312,10 @@ class AgenticEngineer:
             prompt_parts.append(
                 "You have access to the following specific tools. Use them when appropriate to solve tasks or answer questions:\n"
                 f"{tools_summary}"
+            )
+            # Multi-step tool-chaining policy (concise)
+            prompt_parts.append(
+                "Tool-use policy: You may call tools multiple times in sequence to solve a task. After each tool result, decide if another call is needed. When the task is solved, provide only the final answer (do not expose internal tool-call steps). If the input has more operands than a tool supports, decompose into smaller steps (e.g., chain 'add' or rewrite as multiplication when mathematically sound)."
             )
         else:
             prompt_parts.append("You currently have no specific tools assigned.")

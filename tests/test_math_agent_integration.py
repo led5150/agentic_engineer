@@ -85,17 +85,19 @@ def math_agent_config() -> AgentConfig:
     """Create a test configuration for the math agent."""
     return AgentConfig(
         name="MathAgent",
-        description="An agent that performs mathematical operations",
+        description="A specialized AI agent for performing mathematical calculations.", # Concise role description
+        system_prompt="You are MathAgent. Your primary function is to perform arithmetic operations such as addition, subtraction, multiplication, and division based on user requests. Interpret natural language queries to identify the numbers and the operation required. Respond with the calculation and the result.", # Detailed instructions
         llm=LLMConfig(
-            provider="openai",
-            model=os.getenv("TEST_OPENAI_MODEL", "gpt-3.5-turbo"),
-            temperature=0.2
+            provider="ollama",
+            model=os.getenv("TEST_OLLAMA_MODEL", "gpt-oss:20b"),
+            # temperature=0.2 # Example: You can set LLM-specific options here
         ),
         tools=MATH_TOOLS,
         child_agents=[],
-        version="1.0.0",
-        auto_update_description=True,
-        max_memory_size=1000
+        version="1.0.1", # Incremented version due to significant change
+        auto_update_description=True, # Allows description to be appended with tool/agent info
+        max_memory_size=1000,
+        debug=True,
     )
 
 @pytest.mark.asyncio
@@ -104,12 +106,21 @@ async def test_math_agent_integration(math_agent_config: AgentConfig):
     # Create the agent
     agent = AgenticEngineer(config=math_agent_config)
     
-    # Test basic math operations
+    # Test basic and progressively more complex math operations
     test_cases = [
-        ("What is 42 + 7?", "49"),
-        ("Calculate 100 - 42", "58"),
-        ("Multiply 6 by 7", "42"),
-        ("Divide 100 by 4", "25"),
+        # Basic single operations
+        # ("What is 42 + 7?", "49"),
+        # ("Calculate 100 - 42", "58"),
+        # ("Multiply 6 by 7", "42"),
+        # ("Divide 100 by 4", "25"),
+
+        # Multi-step and decomposition cases
+        ("What is (5 * 2) + (5 * 2)?", "20"),                 # two tool calls then aggregation
+        ("What is 1 + 1 + 1 + 1?", "4"),                      # repeated addition / chaining
+        ("What is (3 + 5) * (2 + 4)?", "48"),                 # nested parentheses
+        ("Compute (100 - 42) / (3 + 2)", "11.6"),             # division after subtraction and addition
+        ("What is 2 * (3 + 4) + 10 / (1 + 1)?", "19"),        # mix of mult and division with parentheses
+        ("Evaluate 12 * 12 - 100 / 4", "119"),                # larger numbers; subtraction after mult/div
     ]
     
     for query, expected in test_cases:
@@ -131,14 +142,15 @@ async def interactive_demo():
         system_prompt="You are MathAgent. Your primary function is to perform arithmetic operations such as addition, subtraction, multiplication, and division based on user requests. Interpret natural language queries to identify the numbers and the operation required. Respond with the calculation and the result.", # Detailed instructions
         llm=LLMConfig(
             provider="ollama",
-            model=os.getenv("Bleh", "llama3.3:latest"),
+            model=os.getenv("TEST_OLLAMA_MODEL", "gpt-oss:20b"),
             # temperature=0.2 # Example: You can set LLM-specific options here
         ),
         tools=MATH_TOOLS,
         child_agents=[],
         version="1.0.1", # Incremented version due to significant change
         auto_update_description=True, # Allows description to be appended with tool/agent info
-        max_memory_size=1000
+        max_memory_size=1000,
+        debug=True,
     )
     
     print("Initializing MathAgent...")
@@ -148,7 +160,7 @@ async def interactive_demo():
     print("Example: 'What is 5 + 3?' or 'Multiply 6 by 7'\n")
 
     # Get agent status
-    pprint(agent.get_status()) 
+    # pprint(agent.get_status()) 
 
 
     while True:
@@ -170,4 +182,5 @@ async def interactive_demo():
             print(f"\nError: {e}")
 
 if __name__ == "__main__":
-    asyncio.run(interactive_demo())
+    # asyncio.run(interactive_demo())
+    asyncio.run(test_math_agent_integration(math_agent_config))

@@ -16,7 +16,7 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 # Test models - can be overridden with environment variables
-TEST_OLLAMA_MODEL = os.getenv("TEST_OLLAMA_MODEL", "llama3.2:latest")
+TEST_OLLAMA_MODEL = os.getenv("TEST_OLLAMA_MODEL", "gpt-oss:20b")
 TEST_OPENAI_MODEL = os.getenv("TEST_OPENAI_MODEL", "gpt-4o-mini")
 
 # Skip OpenAI tests if no API key is set

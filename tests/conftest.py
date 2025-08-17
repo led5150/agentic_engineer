@@ -26,7 +26,7 @@ def test_config() -> Dict[str, Any]:
     """Return test configuration."""
     return {
         "ollama": {
-            "model": os.getenv("TEST_OLLAMA_MODEL", "llama3.2:latest"),
+            "model": os.getenv("TEST_OLLAMA_MODEL", "gpt-oss:20b"),
             "base_url": os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         },
         "openai": {
